@@ -26,7 +26,7 @@ npm install
 Create a `.env.local` file and add:
 
 ```env
-ANTHROPIC_API_KEY=your_api_key
+GROQ_API_KEY=your_api_key
 ```
 
 Start the development server:

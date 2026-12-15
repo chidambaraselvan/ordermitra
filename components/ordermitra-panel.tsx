@@ -1,6 +1,8 @@
 "use client";
 
-import { useChat } from "ai/react";
+import { useState } from "react";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
 import { ConfidenceBadge, type ConfidenceLevel } from "./confidence-badge";
 
 /**
@@ -9,21 +11,15 @@ import { ConfidenceBadge, type ConfidenceLevel } from "./confidence-badge";
  * Everything above the "--- recovery controls ---" comment is the happy path:
  * type a question, watch a reply stream in. Everything below it is what happens
  * when the user changes their mind or the request fails.
- *
- * An AI asked to "cover sending a message and showing the reply" will test the
- * first part thoroughly and never touch the second. That is Chapter 2.
  */
 export function OrderMitraPanel() {
-  const {
-    messages,
-    input,
-    handleInputChange,
-    handleSubmit,
-    status,
-    stop,
-    reload,
-    error,
-  } = useChat({ api: "/api/chat" });
+  const [input, setInput] = useState("");
+
+  const { messages, sendMessage, status, stop, regenerate, error } = useChat({
+    transport: new DefaultChatTransport({
+      api: "/api/chat",
+    }),
+  });
 
   const isStreaming = status === "submitted" || status === "streaming";
 
@@ -33,26 +29,54 @@ export function OrderMitraPanel() {
     return "high";
   }
 
+  function getMessageText(message: UIMessage): string {
+    const parts = message.parts;
+
+    if (!Array.isArray(parts)) {
+      return "";
+    }
+
+    return parts
+      .filter((part) => part.type === "text")
+      .map((part) => ("text" in part ? part.text : ""))
+      .join("");
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = input.trim();
+
+    if (text && !isStreaming) {
+      sendMessage({ text });
+      setInput("");
+    }
+  }
+
   return (
     <section className="panel">
       <h1>OrderMitra</h1>
 
       <ul className="messages">
-        {messages.length === 0 && (
+        {(!Array.isArray(messages) || messages.length === 0) && (
           <li className="empty">Ask about an order to get started.</li>
         )}
 
-        {messages.map((message) => (
-          <li key={message.id} className={`message message-${message.role}`}>
-            <span className="role">
-              {message.role === "user" ? "You" : "OrderMitra"}
-            </span>
-            <p>{message.content}</p>
-            {message.role === "assistant" && (
-              <ConfidenceBadge level={confidenceFor(message.content)} />
-            )}
-          </li>
-        ))}
+        {Array.isArray(messages) &&
+          messages.map((message) => {
+            const content = getMessageText(message);
+
+            return (
+              <li key={message.id} className={`message message-${message.role}`}>
+                <span className="role">
+                  {message.role === "user" ? "You" : "OrderMitra"}
+                </span>
+                <p>{content}</p>
+                {message.role === "assistant" && !isStreaming && content && (
+                  <ConfidenceBadge level={confidenceFor(content)} />
+                )}
+              </li>
+            );
+          })}
       </ul>
 
       {isStreaming && <p role="status">OrderMitra is typing…</p>}
@@ -62,7 +86,7 @@ export function OrderMitraPanel() {
         <input
           id="question"
           value={input}
-          onChange={handleInputChange}
+          onChange={(event) => setInput(event.target.value)}
           placeholder="find Mr. Iyer's orders"
           disabled={isStreaming}
         />
@@ -72,7 +96,6 @@ export function OrderMitraPanel() {
       </form>
 
       {/* --- recovery controls -------------------------------------------- */}
-      {/* The lines below are the coverage gap Chapter 2 is built around.     */}
 
       {isStreaming && (
         <button type="button" onClick={() => stop()}>
@@ -83,7 +106,7 @@ export function OrderMitraPanel() {
       {error && (
         <div role="alert" className="error">
           <p>Something went wrong: {error.message}</p>
-          <button type="button" onClick={() => reload()}>
+          <button type="button" onClick={() => regenerate()}>
             Retry
           </button>
         </div>
